@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 2.1.0 — 2026-12-05
+
+- Balance essence : réservoir commun (plein de début de saison sur le budget commun), bidons rattachés à leur session (avant, pendant, ou 2 h après pour remettre à niveau)
+- Bidons payés et consommés par la même famille exclus ; bidons croisés refacturés ; session partagée au prorata du temps ; réservoir pris ou remis valorisé au prix moyen (effet pour moitié, réservoir commun)
+- Étape 4 : détail par session et par ligne, part d'Olivier modifiable, total modifiable
+- Achat versé : option « Budget commun (plein de début de saison, 50/50) »
+- Graphique : contour orange = session à régulariser, goutte verte = budget commun
+
 ## 2.0.8 — 2026-11-27
 
 - Page d'ouverture : photo du skieur entière, bords fondus, entre le camping et le logo (logo un peu plus bas)

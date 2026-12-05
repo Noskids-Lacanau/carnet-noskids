@@ -126,7 +126,7 @@
   }
 
   /* ---------- État ---------- */
-  var APP_VERSION = "2.0.8", SCHEMA = 1;
+  var APP_VERSION = "2.1.0", SCHEMA = 1;
   var tab = "accueil", nextId = Date.now() % 100000, picker = null, startList = [], startJauge = 16, startPilote = "yann";
   var sortie = { active: false, compteurDeb: 0, tours: [], participants: [] };
   var gap = { open: false, rat: "auto", key: "" };
@@ -423,7 +423,8 @@
     bidons = bidons.filter(function (b) { return b.litres > 0.01; });
     var n = plan.takes.reduce(function (a, t) { return a + t.cans; }, 0), tot = lit.YC + lit.OC;
     moves.unshift({ type: "verse", at: stamp(), date: todayIso(), d: todayFr(), t: "Versement" + (ctx ? " " + ctx : ""), v: half(n) + " bidon(s) · " + int0.format(tot) + " L", who: FAM[f].n + (plein ? " · plein" : ""),
-      litres: Math.round(tot * 10) / 10, cout: Math.round((paye.YC + paye.OC) * 100) / 100, paye: { YC: Math.round(paye.YC * 100) / 100, OC: Math.round(paye.OC * 100) / 100 }, plein: !!plein });
+      litres: Math.round(tot * 10) / 10, cout: Math.round((paye.YC + paye.OC) * 100) / 100, paye: { YC: Math.round(paye.YC * 100) / 100, OC: Math.round(paye.OC * 100) / 100 }, plein: !!plein,
+      lit: { YC: Math.round(lit.YC * 10) / 10, OC: Math.round(lit.OC * 10) / 10 } }); // v2.1 : litres par famille payeuse, pour la balance essence
   }
 
   /* ---------- Sortie : moteur et tours ---------- */
@@ -1029,6 +1030,9 @@
       '<div class="field"><span class="flabel">Payé par (obligatoire)</span>' + segHtml("fam", "data-af", [["YC", "Famille Yann"], ["OC", "Famille Olivier"]], A.f) + "</div>" +
       (A.passe ? "" : '<div class="toggle"><span>Versé tout de suite dans le réservoir</span><button data-atog="verse" aria-pressed="' + A.verse + '" aria-label="Versé tout de suite"></button></div>') + // v2.0.7 : plus d'option « saison passée » (les achats déjà importés restent lus)
       (A.verse && !A.passe ? '<div class="toggle"><span>Le réservoir est plein</span><button data-atog="plein" aria-pressed="' + A.plein + '" aria-label="Réservoir plein"></button></div>' : "") +
+      // v2.1 : plein de début de saison payé sur le budget commun (dépense 50/50, réservoir commun)
+      (A.verse && !A.passe ? '<div class="toggle"><span>Budget commun (plein de début de saison, 50/50)</span><button data-atog="commun" aria-pressed="' + !!A.commun + '" aria-label="Budget commun"></button></div>' +
+        (A.commun ? '<div class="small muted">Dépense partagée 50/50 ; l’essence va dans le réservoir commun. La famille qui en consommera sans la remplacer la paiera dans la balance essence.</div>' : "") : "") +
       '<div class="actions"><button class="btn ghost" data-ev="cancel">Annuler</button><button class="btn" id="saveAchat"' + (A.f ? "" : " disabled") + ">Enregistrer</button></div>" +
       (A.f ? "" : '<div class="small muted">Choisissez la famille qui a payé pour pouvoir enregistrer.</div>') + "</div>";
   }
@@ -1232,13 +1236,14 @@
   function commitAchatNow(tk, note) {
     var A = achatForm, f = A.f, B = A.b, Lt = A.L, P = A.P, pay = { YC: 0, OC: 0 }; pay[f] = P;
     // type, famille, litres, prix, versement et plein : servent aux totaux d'achat et à la balance essence
-    var base = { type: "achat", at: stamp(), date: todayIso(), d: todayFr(), f: f, litres: Lt, prix: P, bidons: B, verse: !!A.verse, plein: !!(A.verse && A.plein), cout: P, paye: pay }; if (tk) base.ticket = tk;
+    var com = !!(A.verse && A.commun && !A.passe); // v2.1 : plein sur le budget commun
+    var base = { type: "achat", at: stamp(), date: todayIso(), d: todayFr(), f: f, litres: Lt, prix: P, bidons: B, verse: !!A.verse, plein: !!(A.verse && A.plein), cout: P, paye: pay }; if (tk) base.ticket = tk; if (com) base.commun = true;
     if (A.passe) { base.verse = false; base.plein = false; base.passe = true; moves.unshift(Object.assign({}, base, { t: "Achat de la saison passée (déjà consommé)", v: B + " bidon(s) · " + int0.format(Lt) + " L · " + eur.format(P), who: FAM[f].n })); }
-    else if (A.verse) { moves.unshift(Object.assign({}, base, { t: "Achat versé tout de suite", v: B + " bidon(s) · " + int0.format(Lt) + " L · " + eur.format(P), who: FAM[f].n + (A.plein ? " · plein" : "") })); if (A.plein) { lastPlein = todayFr(); lastLevel = 16; lastLevelDate = todayFr(); } }
+    else if (A.verse) { moves.unshift(Object.assign({}, base, { t: com ? "Plein sur le budget commun" : "Achat versé tout de suite", v: B + " bidon(s) · " + int0.format(Lt) + " L · " + eur.format(P), who: FAM[f].n + (A.plein ? " · plein" : "") })); if (A.plein) { lastPlein = todayFr(); lastLevel = 16; lastLevelDate = todayFr(); } }
     else { for (var bi = 0; bi < B; bi++) bidons.push({ id: uid(), f: f, litres: Lt / B, cap: Lt / B, prix: P / Lt, d: todayFr() }); moves.unshift(Object.assign({}, base, { t: "Achat mis en stock", v: B + " bidon(s) · " + int0.format(Lt) + " L · " + eur.format(P), who: FAM[f].n })); }
     // la dépense est comptée pour la famille qui a payé ; la balance essence corrige ensuite selon la consommation
-    depenses.unshift({ d: todayFr(), lib: "Essence " + int0.format(Lt) + " L (" + B + " bidon" + (B > 1 ? "s" : "") + ")", cat: "Essence", m: P, payeur: f, regle: "payeur", isNew: true, ticket: tk || undefined });
-    A.step = null; A.tfOpen = false; A.scanTxt = ""; A.ticketImg = null; A.busy = false; A.L = 0; A.P = 0; A.f = ""; A.verse = false; A.passe = false; A.plein = true; view.essence = null; save(2); toast(savedMsg("Achat enregistré, dépense créée." + (note ? " " + note : ""))); render();
+    depenses.unshift({ d: todayFr(), lib: "Essence " + int0.format(Lt) + " L (" + (com ? "plein commun" : B + " bidon" + (B > 1 ? "s" : "")) + ")", cat: "Essence", m: P, payeur: f, regle: com ? "5050" : "payeur", isNew: true, ticket: tk || undefined });
+    A.step = null; A.tfOpen = false; A.scanTxt = ""; A.ticketImg = null; A.busy = false; A.L = 0; A.P = 0; A.f = ""; A.verse = false; A.passe = false; A.plein = true; A.commun = false; view.essence = null; save(2); toast(savedMsg("Achat enregistré, dépense créée." + (note ? " " + note : ""))); render();
   }
 
   /* ---------- Dépenses ---------- */
@@ -1281,16 +1286,22 @@
     if (Math.abs(v) < 1) return "Les comptes sont équilibrés.";
     return v > 0 ? "Olivier doit " + eur.format(v) + " à Yann." : "Yann doit " + eur.format(-v) + " à Olivier.";
   }
-  /* ---------- Balance essence : équilibrage depuis le dernier équilibrage ----------
-     Le réservoir est suivi comme un mélange : chaque litre versé garde la famille qui l'a payé.
-     Litres consommés par une session :
-       - si le bateau est refait plein après la session (bidons versés en fin de session ou au début de la suivante),
-         l'essence versée entre deux pleins = la consommation des sessions entre ces deux pleins (répartie au temps moteur) ;
-       - sinon, la baisse de la jauge entre le début et la fin de la session ;
-       - sans jauge (session saisie à la main) : temps moteur × consommation de la fiche technique.
-     Chaque session consomme le mélange du réservoir ; son coût est réparti entre les familles au temps de chacune
-     (passagers non comptés, mécanique 50/50). Seuls les croisements comptent : essence payée par Yann et consommée
-     par Olivier, et inversement. L'écart est proposé comme écriture d'équilibrage (modifiable), ajoutée à la balance des comptes.
+  /* ---------- Balance essence v2.1 (règles de Yann, 05/12/2026) : équilibrage depuis le dernier équilibrage ----------
+     Le réservoir est commun : plein de début de saison sur le budget commun, à remettre à niveau par la famille qui le consomme.
+     Hypothèse : la jauge est la même à la fin qu'au début d'une session, donc la session consomme les bidons versés pour elle.
+     Un bidon est « versé pour la session » s'il est versé pendant la session, avant elle (depuis la précédente),
+     ou dans les 2 h qui suivent sa fin le même jour (remise à niveau).
+     Litres consommés : niveau laissé par la session précédente (ou plein) + versé − niveau de fin (plein refait juste après,
+     sinon jauge de fin) ; sans niveau de fin, les bidons de la session (sinon temps moteur × conso, pris dans le réservoir).
+     Un plein hors session corrige la session précédente (il est plus sûr que la jauge).
+     Valeur : les bidons de la session d'abord (prix payé), puis le réservoir commun (prix moyen du réservoir).
+     Chaque ligne est répartie au temps de chaque famille (passagers non comptés, mécanique 50/50), modifiable à la main :
+       1. bidon payé et consommé par la même famille : rien ;
+       2. bidon d'une famille consommé par l'autre : la part de l'autre lui est refacturée ;
+       3. session partagée : partage au prorata du temps, modifiable ;
+       4. réservoir commun pris par une famille : à sa charge ; il était payé moitié-moitié, donc la moitié revient à l'autre famille ;
+          bidon non consommé, resté dans le réservoir : crédité à la famille qui l'a payé (la moitié par l'autre famille).
+     L'écart est proposé comme écriture d'équilibrage (modifiable), ajoutée à la balance des comptes.
      Départ : l'hivernage du 23/11/2026, réservoir vide. */
   var BAL_T0 = "2026-11-23T00:00:00", balForm = null;
   /* Remise à zéro (v1.9.4) : réservoir vide et stock de bidons vidé, notée comme un mouvement (partagé, jamais écrasé).
@@ -1318,74 +1329,141 @@
     if (res.YC + res.OC <= 0) { var e = Number(s.engineMin) || 0; res.YC = e / 2; res.OC = e / 2; }
     return res;
   }
+  /* Réservoir au départ de la période : vide (hivernage, remise à zéro) ou celui reporté par le dernier équilibrage.
+     v2.1 : le réservoir est commun (litres et valeur) ; un report de l'ancienne règle (litres par payeur) est additionné. */
   function balStart() {
     var prevs = dettes.filter(function (d) { return d.kind === "essence" && d.fin && d.fin >= balT0(); }).sort(function (a, b) { return a.fin < b.fin ? -1 : 1; }), last = prevs[prevs.length - 1];
     if (last) {
-      var r = last.detail && last.detail.reste, pool = zeroPool();
-      if (r && r.L && r.E) ["YC", "OC"].forEach(function (f) { pool.L[f] = Number(r.L[f]) || 0; pool.E[f] = Number(r.E[f]) || 0; });
-      if (last.fin >= balT0()) return { k: last.fin, label: "équilibrage du " + keyFr(last.fin), pool: pool };
+      var r = last.detail && last.detail.reste, pool = { L: 0, E: 0 };
+      if (r && typeof r.L === "number") pool = { L: Number(r.L) || 0, E: Number(r.E) || 0 };
+      else if (r && r.L && r.E) pool = { L: (Number(r.L.YC) || 0) + (Number(r.L.OC) || 0), E: (Number(r.E.YC) || 0) + (Number(r.E.OC) || 0) };
+      return { k: last.fin, label: "équilibrage du " + keyFr(last.fin), pool: pool };
     }
     var t0 = balT0();
-    return { k: t0, label: t0 === BAL_T0 ? "hivernage, réservoir vide" : "remise à zéro du " + keyFr(t0) + ", réservoir vide", pool: zeroPool() };
+    return { k: t0, label: t0 === BAL_T0 ? "hivernage, réservoir vide" : "remise à zéro du " + keyFr(t0) + ", réservoir vide", pool: { L: 0, E: 0 } };
+  }
+  var OWN_Y = { YC: 1, OC: 0, COM: 0.5 }, GRACE_MIN = 120; // part de Yann dans ce que possède chaque payeur ; délai de remise à niveau après une session
+  function sesStartKey(s) { return dkey(s) + "T" + (s.heureDeb || s.heureFin || "12:00") + ":00"; }
+  function minsBetween(a, b) { return (new Date(b) - new Date(a)) / 60000; }
+  function pourPayer(m) { return m.commun ? "COM" : (Number(m.paye.OC) || 0) > (Number(m.paye.YC) || 0) ? "OC" : "YC"; }
+  /* Un versement en lots par payeur (un versement de bidons peut mêler les deux familles) ; le plein commun forme un seul lot « COM ». */
+  function pourLots(m) {
+    var lit = Number(m.litres) || 0, py = Number(m.paye && m.paye.YC) || 0, po = Number(m.paye && m.paye.OC) || 0, tot = py + po;
+    if (m.commun) return [{ payer: "COM", L: lit, E: tot || lit * lastPrixL() }];
+    var ly = m.lit ? Number(m.lit.YC) || 0 : (tot > 0 ? lit * py / tot : lit / 2), lo = m.lit ? Number(m.lit.OC) || 0 : lit - ly;
+    return [{ payer: "YC", L: ly, E: py }, { payer: "OC", L: lo, E: po }].filter(function (l) { return l.L > 0.05; });
   }
   function computeBalEss() {
-    var B = balStart(), cap = SPEC.reservoir || 125, conso = SPEC.conso || 13, prixRef = lastPrixL();
-    var R = { start: B.k, label: B.label, pool0: JSON.parse(JSON.stringify(B.pool)), mis: { YC: { L: 0, E: 0 }, OC: { L: 0, E: 0 } }, yForO: 0, oForY: 0, exces: 0, litres: 0, cout: 0 };
+    var B = balStart(), cap = SPEC.reservoir || 125, conso = SPEC.conso || 13, prixRef = lastPrixL(), ed = ui.balEdit || {};
+    var R = { start: B.k, label: B.label, pool0: { L: B.pool.L, E: B.pool.E }, mis: { YC: { L: 0, E: 0 }, OC: { L: 0, E: 0 }, COM: { L: 0, E: 0 } },
+      yForO: 0, oForY: 0, tank: { YC: 0, OC: 0 }, gain: { YC: 0, OC: 0 }, litres: 0, cout: 0, net: 0, hors: [], edited: false };
     var P = poursList().filter(function (x) { return x.k > B.k; });
-    var S = sessionsArr.filter(function (s) { return (s.bateau || SPEC.devise) === SPEC.devise; }).map(function (s) { return { s: s, k: sesKey(s) }; })
+    P.forEach(function (p) { p.payer = pourPayer(p.m); p.lots = pourLots(p.m); p.lots.forEach(function (l) { R.mis[l.payer].L += l.L; R.mis[l.payer].E += l.E; }); });
+    var S = sessionsArr.filter(function (s) { return (s.bateau || SPEC.devise) === SPEC.devise; }).map(function (s) { return { s: s, k: sesKey(s), k0: sesStartKey(s) }; })
       .filter(function (x) { return x.k > B.k; }).sort(function (a, b) { return a.k < b.k ? -1 : 1; });
-    var fulls = P.filter(function (x) { return x.m.plein; });
-    // 1. litres consommés par session
     S.forEach(function (x) {
       x.fam = sesFam(x.s); x.eMin = Number(x.s.engineMin) || (x.fam.YC + x.fam.OC);
-      var A = null, Bf = null;
-      fulls.forEach(function (f) { if (f.k < x.k) A = f; else if (!Bf) Bf = f; });
-      x.A = A ? A.k : B.k; x.Aplein = !!A; x.Bk = Bf ? Bf.k : null;
+      var tf = x.fam.YC + x.fam.OC; x.tY = tf > 0 ? x.fam.YC / tf : 0.5; x.pours = []; x.L = 0; x.notes = []; x.id = x.s.id || x.k;
     });
-    var segs = {};
-    S.forEach(function (x) { if (x.Bk) (segs[x.A + ">" + x.Bk] = segs[x.A + ">" + x.Bk] || []).push(x); });
-    Object.keys(segs).forEach(function (key) {
-      var list = segs[key], a = list[0].A, b = list[0].Bk, lvlA = list[0].Aplein ? cap : (B.pool.L.YC + B.pool.L.OC), verse = 0, tm = 0;
-      P.forEach(function (p) { if (p.k > a && p.k <= b) verse += Number(p.m.litres) || 0; });
-      list.forEach(function (x) { tm += x.eMin; });
-      var C = lvlA + verse - cap;
-      if (C > 0.05 && tm > 0) list.forEach(function (x) { x.L = C * x.eMin / tm; x.how = "plein"; x.howTxt = "plein refait : " + (list[0].Aplein ? "plein" : int0.format(lvlA) + " L au départ") + " + " + int0.format(verse) + " L versés − plein " + int0.format(cap) + " L = " + dec1.format(C) + " L" + (list.length > 1 ? ", partagés au temps moteur" : ""); });
+    // 1. bidons versés pour chaque session : pendant, avant (depuis la session précédente), ou dans les 2 h après la fin le même jour (remise à niveau)
+    P.forEach(function (p) {
+      p.ses = null;
+      if (p.m.commun) return; // le plein commun va directement dans le réservoir commun
+      var prev = null, next = null;
+      S.forEach(function (x) { if (x.k < p.k) prev = x; else if (!next) next = x; });
+      var t = next;
+      if (prev && prev.k.slice(0, 10) === p.k.slice(0, 10) && minsBetween(prev.k, p.k) <= GRACE_MIN && !(next && next.k0 <= p.k)) t = prev;
+      if (t) { p.ses = t; t.pours.push(p); }
     });
-    S.forEach(function (x) {
-      if (x.how) return;
-      var est = x.eMin / 60 * conso, estTxt = Math.round(x.eMin) + " min × " + int0.format(conso) + " L/h";
-      if (hasNum(x.s.jaugeDeb) && hasNum(x.s.jaugeFin)) {
-        var gL = (Number(x.s.jaugeDeb) - Number(x.s.jaugeFin)) / 16 * cap, jTxt = "jauge " + fracLabel(Number(x.s.jaugeDeb)) + " → " + fracLabel(Number(x.s.jaugeFin));
-        // la jauge est imprécise : si elle s'écarte trop du temps moteur, l'estimation au temps a la priorité
-        if (jaugeAnormale(gL, x.eMin)) { x.L = est; x.how = "temps"; x.howTxt = jTxt + " (≈ " + int0.format(gL) + " L) incohérente avec le temps moteur : estimé " + estTxt; x.jIncoh = true; }
-        else { x.L = Math.max(0, gL); x.how = "jauge"; x.howTxt = jTxt; }
-      }
-      else { x.L = est; x.how = "temps"; x.howTxt = "estimé : " + estTxt; }
-    });
-    // 2. réservoir suivi dans l'ordre : versements et sessions (à égalité, la session passe avant le plein qui la suit)
-    var pool = JSON.parse(JSON.stringify(B.pool)), ev = P.map(function (p) { return { k: p.k, o: 1, p: p }; }).concat(S.map(function (x) { return { k: x.k, o: 0, x: x }; }));
+    // 2. litres consommés, session par session, en suivant le niveau du réservoir (lvl) :
+    //    niveau au départ = celui laissé par la session précédente (sa jauge de fin) ou le dernier plein ;
+    //    niveau à la fin = plein refait juste après (le plus sûr), sinon jauge de fin ; sans l'un ni l'autre,
+    //    hypothèse de Yann : jauge identique en fin de session, la session consomme les bidons versés pour elle.
+    var ev = P.map(function (p) { return { k: p.k, o: 1, p: p }; }).concat(S.map(function (x) { return { k: x.k, o: 0, x: x }; }));
     ev.sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.o - b.o; });
+    var lvl = B.pool.L, lastX = null, litOf = function (p) { return Number(p.m.litres) || 0; };
     ev.forEach(function (e) {
       if (e.p) {
-        var m = e.p.m, lit = Number(m.litres) || 0, py = Number(m.paye.YC) || 0, po = Number(m.paye.OC) || 0, tot = py + po;
-        var ly = tot > 0 ? lit * py / tot : lit / 2, lo = lit - ly;
-        pool.L.YC += ly; pool.L.OC += lo; pool.E.YC += py; pool.E.OC += po;
-        R.mis.YC.L += ly; R.mis.YC.E += py; R.mis.OC.L += lo; R.mis.OC.E += po;
+        if (e.p.ses) return; // versement d'une session : compté avec elle
+        var exp = lvl + litOf(e.p);
+        if (e.p.m.plein) {
+          // plein hors session : l'écart avec le niveau attendu corrige la session précédente (le plein est plus sûr que la jauge)
+          var dC = exp - cap;
+          if (lastX && Math.abs(dC) > 0.5) { lastX.L += dC; lastX.notes.push("corrigé au plein du " + keyFr(e.p.k).slice(0, 5) + " : " + (dC > 0 ? "+ " : "− ") + dec1.format(Math.abs(dC)) + " L"); }
+          lvl = cap;
+        } else lvl = Math.min(cap, exp);
         return;
       }
-      var x = e.x, C = x.L || 0, inT = pool.L.YC + pool.L.OC, take = Math.min(C, inT), fr = inT > 0 ? take / inT : 0;
-      x.V = { YC: pool.E.YC * fr, OC: pool.E.OC * fr };
-      ["YC", "OC"].forEach(function (f) { pool.L[f] -= pool.L[f] * fr; pool.E[f] -= pool.E[f] * fr; });
-      x.exces = C - take; x.cost = x.V.YC + x.V.OC + x.exces * prixRef;
-      var tf = x.fam.YC + x.fam.OC, tY = tf > 0 ? x.fam.YC / tf : 0.5, tO = 1 - tY;
-      x.tY = tY; x.due = { YC: x.cost * tY, OC: x.cost * tO };
-      x.yForO = x.V.YC * tO; x.oForY = x.V.OC * tY;
-      R.yForO += x.yForO; R.oForY += x.oForY; R.exces += x.exces; R.litres += C; R.cout += x.cost;
+      var x = e.x, ps = x.pours.slice().sort(function (a, b) { return a.k < b.k ? -1 : 1; }), start = lvl, startTxt = int0.format(lvl) + " L au départ", i0 = 0;
+      // un plein fait avant la fin de la session : le niveau repart de là
+      ps.forEach(function (p, i) { if (p.k <= x.k && p.m.plein) { start = cap; startTxt = "plein du départ"; i0 = i + 1; } });
+      var before = ps.slice(i0).filter(function (p) { return p.k <= x.k; }), after = ps.filter(function (p) { return p.k > x.k; });
+      var sum = function (list) { return list.reduce(function (a, p) { return a + litOf(p); }, 0); }, vAll = i0 ? sum(before) + sum(after) : sum(ps), vB = sum(before);
+      if (i0) { var d0 = lvl + sum(ps.slice(0, i0)) - cap; if (lastX && Math.abs(d0) > 0.5) { lastX.L += d0; lastX.notes.push("corrigé au plein du " + keyFr(ps[i0 - 1].k).slice(0, 5) + " : " + (d0 > 0 ? "+ " : "− ") + dec1.format(Math.abs(d0)) + " L"); } }
+      var pl = null; after.forEach(function (p, i) { if (p.m.plein && !pl) pl = { p: p, i: i }; });
+      var hyp = function (why) {
+        if (vAll > 0.05) { x.L = vAll; x.howTxt = (why ? why + " ; " : "") + "jauge supposée identique en fin de session : bidons versés pour la session, " + dec1.format(vAll) + " L"; }
+        else { x.L = x.eMin / 60 * conso; x.est = true; x.howTxt = (why ? why + " ; " : "") + "ni bidon ni jauge de fin : estimé " + Math.round(x.eMin) + " min × " + int0.format(conso) + " L/h, pris dans le réservoir commun"; lvl = Math.max(0, start - x.L); return; }
+        lvl = start;
+      };
+      if (pl) {
+        var vP = vB + sum(after.slice(0, pl.i + 1));
+        x.L = start + vP - cap; lvl = cap + sum(after.slice(pl.i + 1));
+        x.howTxt = startTxt + " + " + int0.format(vP) + " L versés − plein refait " + int0.format(cap) + " L = " + dec1.format(x.L) + " L";
+      } else if (hasNum(x.s.jaugeFin)) {
+        var fin = Number(x.s.jaugeFin) / 16 * cap, Lg = start + vB - fin, jt = "jauge de fin " + fracLabel(Number(x.s.jaugeFin)) + " (" + int0.format(fin) + " L)";
+        // la jauge est imprécise : si elle donne une consommation sans rapport avec le temps moteur, elle est ignorée
+        if (jaugeAnormale(Lg, x.eMin)) { x.jIncoh = true; x.notes.push(jt + " incohérente avec le temps moteur : ignorée"); hyp(); }
+        else { x.L = Lg; lvl = Math.min(cap, fin + sum(after)); x.howTxt = startTxt + " + " + int0.format(vB) + " L versés − " + jt + " = " + dec1.format(Lg) + " L" + (after.length ? " ; remis ensuite : " + int0.format(sum(after)) + " L" : ""); }
+      } else hyp();
+      lastX = x;
     });
+    S.forEach(function (x) { if (x.L < 0) { x.notes.push("consommation négative ramenée à 0 (jauges à vérifier)"); x.L = 0; } });
+    // 3. valeur : bidons de la session d'abord (prix payé), puis réservoir commun (prix moyen) ; chaque ligne répartie au temps de chaque famille (modifiable)
+    var T = { L: B.pool.L, E: B.pool.E }; if (T.L > 0.05 && !(T.E > 0)) T.E = T.L * prixRef;
+    var tankPrix = function () { return T.L > 0.5 && T.E > 0 ? T.E / T.L : prixRef; };
+    var consRow = function (key, kind, payer, L, E, tY) {
+      var auto = E * (1 - tY), man = ed[key] != null, o = man ? Math.min(E, Math.max(0, Number(ed[key]) || 0)) : auto, parts = { YC: E - o, OC: o };
+      if (man) R.edited = true;
+      return { key: key, kind: kind, payer: payer, L: L, E: E, parts: parts, auto: auto, edited: man, eff: parts.YC * (OWN_Y[payer] - 1) + parts.OC * OWN_Y[payer] };
+    };
+    var gainRow = function (key, payer, L, E) { T.L += L; T.E += E; R.gain[payer] += E; return { key: key, kind: "gain", payer: payer, L: L, E: E, eff: E * (OWN_Y[payer] - 0.5) }; };
+    ev.forEach(function (e) {
+      if (e.p) {
+        if (e.p.ses) return;
+        e.p.lots.forEach(function (l) { if (l.payer === "COM") { T.L += l.L; T.E += l.E; } else R.hors.push(Object.assign(gainRow("h:" + e.p.k + ":" + l.payer, l.payer, l.L, l.E), { k: e.p.k, plein: !!e.p.m.plein })); });
+        return;
+      }
+      var x = e.x, need = x.L, by = {};
+      x.pours.forEach(function (p) {
+        p.lots.forEach(function (l) {
+          var u = Math.min(l.L, need), pr = l.L > 0 ? l.E / l.L : 0, g = by[l.payer] = by[l.payer] || { uL: 0, uE: 0, gL: 0, gE: 0 };
+          need -= u; g.uL += u; g.uE += u * pr; g.gL += l.L - u; g.gE += (l.L - u) * pr;
+        });
+      });
+      x.rows = [];
+      ["YC", "OC"].forEach(function (f) { var g = by[f]; if (g && g.uL > 0.05) x.rows.push(consRow(x.id + ":b" + f, "bidon", f, g.uL, g.uE, x.tY)); });
+      if (need > 0.05) {
+        var E = need * tankPrix(); x.rows.push(consRow(x.id + ":t", "tank", "COM", need, E, x.tY));
+        T.L -= need; T.E -= E; if (T.L < 0.05) { T.L = 0; T.E = 0; } // plus rien de noté dans le réservoir : le reste est compté au dernier prix payé
+      }
+      ["YC", "OC"].forEach(function (f) { var g = by[f]; if (g && g.gL > 0.05) x.rows.push(gainRow(x.id + ":g" + f, f, g.gL, g.gE)); });
+      x.cost = 0; x.due = { YC: 0, OC: 0 }; x.eff = 0;
+      x.rows.forEach(function (r) {
+        x.eff += r.eff;
+        if (r.kind === "gain") return;
+        x.cost += r.E; x.due.YC += r.parts.YC; x.due.OC += r.parts.OC;
+        if (r.kind === "bidon" && r.payer === "YC") R.yForO += r.parts.OC;
+        else if (r.kind === "bidon" && r.payer === "OC") R.oForY += r.parts.YC;
+        else { R.tank.YC += r.parts.YC; R.tank.OC += r.parts.OC; }
+      });
+      R.litres += x.L; R.cout += x.cost; R.net += x.eff;
+    });
+    R.hors.forEach(function (r) { R.net += r.eff; });
     R.S = S; R.P = P; R.end = ev.length ? ev[ev.length - 1].k : B.k;
-    R.reste = { L: { YC: Math.round(pool.L.YC * 10) / 10, OC: Math.round(pool.L.OC * 10) / 10 }, E: { YC: Math.round(pool.E.YC * 100) / 100, OC: Math.round(pool.E.OC * 100) / 100 } };
-    var net = R.yForO - R.oForY; // positif : la famille Olivier a consommé de l'essence payée par Yann
-    R.amount = Math.round(Math.abs(net) * 100) / 100; R.from = net >= 0 ? "OC" : "YC"; R.to = R.from === "OC" ? "YC" : "OC";
+    R.reste = { L: Math.round(T.L * 10) / 10, E: Math.round(T.E * 100) / 100, commun: true };
+    // positif : la famille Olivier doit à la famille Yann
+    R.amount = Math.round(Math.abs(R.net) * 100) / 100; R.from = R.net >= 0 ? "OC" : "YC"; R.to = R.from === "OC" ? "YC" : "OC";
     R.ready = S.length > 0 || P.length > 0;
     return R;
   }
@@ -1399,9 +1477,36 @@
   }
   /* v1.9.6 : essence reportée au prochain équilibrage essence, dite clairement */
   function balResteTxt(R) {
-    var t = R.reste.L.YC + R.reste.L.OC;
+    var t = R.reste.L;
     if (t <= 0.05) return "Réservoir vide après cet équilibrage : rien n’est reporté.";
-    return "Il restera " + dec1.format(t) + " L dans le réservoir (" + [R.reste.L.YC > 0.05 ? dec1.format(R.reste.L.YC) + " L payés par Yann" : "", R.reste.L.OC > 0.05 ? dec1.format(R.reste.L.OC) + " L payés par Olivier" : ""].filter(Boolean).join(", ") + ") : cette essence sera répartie au prochain équilibrage essence, selon qui la consommera.";
+    return "Il restera environ " + int0.format(t) + " L dans le réservoir commun (" + eur.format(R.reste.E) + ") : la famille qui les consommera sans les remplacer les paiera au prochain équilibrage.";
+  }
+  /* v2.1 : une ligne de la balance essence (bidons, réservoir commun, essence remise au réservoir), avec la part d'Olivier modifiable */
+  function balEffTxt(v) { return Math.abs(v) < 0.005 ? "rien" : v > 0 ? "Olivier doit " + eur.format(v) + " à Yann" : "Yann doit " + eur.format(-v) + " à Olivier"; }
+  function balRowLabel(r) {
+    if (r.kind === "tank") return "Réservoir commun";
+    if (r.kind === "gain") return "Remis au réservoir par " + FAM[r.payer].s;
+    return "Bidons " + FAM[r.payer].s;
+  }
+  function balRowHtml(r) {
+    var h = '<div class="bal-ln"><div class="bal-ln-h"><span>' + (r.payer !== "COM" ? famDot(r.payer) : "") + balRowLabel(r) + ' <span class="muted">· ' + dec1.format(r.L) + " L · " + eur.format(r.E) + "</span></span>" +
+      '<span class="bal-ln-e' + (Math.abs(r.eff) < 0.005 ? " zero" : "") + '">' + balEffTxt(r.eff) + "</span></div>";
+    if (r.kind === "gain") return h + '<div class="small muted">Essence restée dans le réservoir commun : ' + FAM[r.payer].s + " la récupère pour moitié.</div></div>";
+    var why = r.kind === "tank" ? "pris dans le réservoir commun, payé moitié-moitié : la moitié de la part de chacun revient à l’autre famille" :
+      Math.abs(r.eff) < 0.005 ? "payés et consommés par la même famille" : "";
+    return h + '<div class="bal-ln-p"><span class="n-yc">Yann ' + eur.format(r.parts.YC) + '</span><label class="n-oc">Olivier <input class="bal-ed" data-bek="' + esc(r.key) + '" inputmode="decimal" value="' + dec2.format(r.parts.OC) + '" aria-label="Part d’Olivier (€)"> €</label>' +
+      (r.edited ? '<button class="btn link" data-beclr="' + esc(r.key) + '">calcul : ' + eur.format(r.auto) + "</button>" : "") + '</div>' + (why ? '<div class="small muted">' + why + "</div>" : "") + "</div>";
+  }
+  function balLinesHtml(R) {
+    var act = R.S.filter(function (x) { return x.rows && x.rows.some(function (r) { return Math.abs(r.eff) >= 0.005 || r.edited; }); }), calm = R.S.length - act.length, h = "";
+    if (!R.S.length && !R.hors.length) return '<div class="small muted">Rien à répartir depuis le dernier équilibrage.</div>';
+    act.forEach(function (x) {
+      h += '<div class="bal-ses"><div class="bal-ses-h"><b>' + esc(keyFr(x.k).slice(0, 5)) + " · " + Math.round(x.eMin) + " min · " + dec1.format(x.L) + ' L</b><span class="small muted">' + famDot("YC") + Math.round(x.tY * 100) + " % · " + famDot("OC") + Math.round((1 - x.tY) * 100) + " % du temps</span></div>" +
+        x.rows.map(balRowHtml).join("") + '<div class="bal-ses-t">Session : <b>' + balEffTxt(x.eff) + "</b></div></div>";
+    });
+    R.hors.forEach(function (r) { h += '<div class="bal-ses"><div class="bal-ses-h"><b>' + esc(keyFr(r.k).slice(0, 5)) + " · hors session</b>" + (r.plein ? '<span class="small muted">plein</span>' : "") + "</div>" + balRowHtml(r) + "</div>"; });
+    if (calm) h += '<div class="small muted bal-sep">' + calm + " session" + (calm > 1 ? "s" : "") + " sans croisement (bidons payés et consommés par la même famille, réservoir remis au même niveau) : exclue" + (calm > 1 ? "s" : "") + " de la balance.</div>";
+    return h;
   }
   /* v1.9.6 : second équilibrage, celui des dépenses communes (hors essence). Un règlement est une dépense « Règlement entre familles » :
      elle augmente la part payée de la famille qui verse et diminue celle de la famille qui reçoit, ce qui solde la balance des comptes. */
@@ -1419,11 +1524,11 @@
       '<div class="actions"><button class="btn ghost" id="reglCancel">Annuler</button><button class="btn" id="reglSave">Enregistrer le règlement</button></div></div>';
     return h;
   }
-  /* Frise « à régulariser » : versements (gouttes, couleur du payeur) et sessions (bleu Yann, rouge Olivier, mixte = partagée au temps, contour orange),
-     dans l'ordre chronologique depuis le dernier équilibrage ; litres consommés entre deux versements. */
+  /* Frise « à régulariser » : versements (gouttes, couleur du payeur, vert = budget commun) et sessions (bleu Yann, rouge Olivier, mixte = partagée au temps),
+     contour orange = session à régulariser (v2.1) ; dans l'ordre chronologique depuis le dernier équilibrage ; litres consommés entre deux versements. */
   function balFriseHtml(R) {
-    var col = { YC: "var(--yc)", OC: "var(--oc)" }, drop = "M0,-12 C5,-5 8,-1 8,3 A8,8 0 0 1 -8,3 C-8,-1 -5,-5 0,-12 Z";
-    var payer = function (m) { return (Number(m.paye.OC) || 0) > (Number(m.paye.YC) || 0) ? "OC" : "YC"; };
+    var col = { YC: "var(--yc)", OC: "var(--oc)", COM: "var(--ok)" }, drop = "M0,-12 C5,-5 8,-1 8,3 A8,8 0 0 1 -8,3 C-8,-1 -5,-5 0,-12 Z";
+    var payer = pourPayer, famN = function (f) { return f === "COM" ? "le budget commun" : FAM[f].s; };
     var famOf = function (x) { return x.tY >= 0.999 ? "YC" : x.tY <= 0.001 ? "OC" : "MIX"; };
     var litF = function (v) { return (v >= 9.95 ? int0.format(v) : dec1.format(v)) + " L"; };
     var ev = R.P.map(function (p) { return { k: p.k, o: 1, p: p }; }).concat(R.S.map(function (x) { return { k: x.k, o: 0, x: x }; }));
@@ -1441,7 +1546,7 @@
       s += '<line x1="' + a + '" y1="34" x2="' + b + '" y2="34" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>';
       if (b - a >= 26) s += '<text x="' + ((a + b) / 2) + '" y="24" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--f-mono)">' + litF(L) + "</text>";
     }
-    ev.forEach(function (e) { if (e.p) { var m = e.p.m, f = payer(m); s += '<path d="' + drop + '" transform="translate(' + e.cx + ',36) scale(' + sc + ')" fill="' + col[f] + '"><title>' + esc(keyFr(e.k)) + " · " + int0.format(Number(m.litres) || 0) + " L versés par " + FAM[f].s + (m.plein ? " (plein)" : "") + "</title></path>"; } });
+    ev.forEach(function (e) { if (e.p) { var m = e.p.m, f = payer(m); s += '<path d="' + drop + '" transform="translate(' + e.cx + ',36) scale(' + sc + ')" fill="' + col[f] + '"><title>' + esc(keyFr(e.k)) + " · " + int0.format(Number(m.litres) || 0) + " L versés par " + famN(f) + (m.plein ? " (plein)" : "") + "</title></path>"; } });
     var ah = W - 36, at = W - 6;
     s += '<polygon points="64,58 ' + ah + ",58 " + ah + ",48 " + at + ",71 " + ah + ",94 " + ah + ',84 64,84 75,71" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/>' +
       '<polygon points="4,58 50,58 63,71 50,84 4,84 15,71" fill="var(--ok)"/>' +
@@ -1449,13 +1554,15 @@
     var lastLab = -99;
     ev.forEach(function (e) {
       if (!e.x) return;
-      var x = e.x, f = famOf(x), x0 = e.cx - w / 2, tip = "<title>" + esc(keyFr(x.k)) + " · " + Math.round(x.eMin) + " min · " + dec1.format(x.L || 0) + " L</title>";
+      var x = e.x, f = famOf(x), x0 = e.cx - w / 2, reg = Math.abs(x.eff || 0) >= 0.5, tip = "<title>" + esc(keyFr(x.k)) + " · " + Math.round(x.eMin) + " min · " + dec1.format(x.L || 0) + " L · " + (reg ? balEffTxt(x.eff) : "rien à régulariser") + "</title>";
       if (f === "MIX") {
         var wo = Math.round(w * (1 - x.tY) * 10) / 10;
-        s += '<g><rect x="' + x0 + '" y="63" width="' + wo + '" height="16" fill="var(--oc)"/><rect x="' + (x0 + wo) + '" y="63" width="' + (w - wo) + '" height="16" fill="var(--yc)"/>' +
-          '<rect x="' + x0 + '" y="63" width="' + w + '" height="16" rx="3" fill="none" stroke="var(--run)" stroke-width="2"/>' + tip + "</g>";
-        if (e.cx - lastLab >= 34) { s += '<text x="' + e.cx + '" y="104" text-anchor="middle" font-size="11" fill="var(--muted)">' + keyFr(x.k).slice(0, 5) + "</text>"; lastLab = e.cx; }
-      } else s += '<rect x="' + x0 + '" y="63" width="' + w + '" height="16" rx="3" fill="' + col[f] + '">' + tip + "</rect>";
+        s += '<g><rect x="' + x0 + '" y="63" width="' + wo + '" height="16" fill="var(--oc)"/><rect x="' + (x0 + wo) + '" y="63" width="' + (w - wo) + '" height="16" fill="var(--yc)"/>';
+      } else s += '<g><rect x="' + x0 + '" y="63" width="' + w + '" height="16" rx="3" fill="' + col[f] + '"/>';
+      // v2.1 : contour orange = session qui entre dans la balance ; les autres (même famille) en sont exclues
+      if (reg) s += '<rect x="' + (x0 - 1.5) + '" y="61.5" width="' + (w + 3) + '" height="19" rx="4" fill="none" stroke="var(--run)" stroke-width="2.5"/>';
+      s += tip + "</g>";
+      if (reg && e.cx - lastLab >= 34) { s += '<text x="' + e.cx + '" y="104" text-anchor="middle" font-size="11" fill="var(--muted)">' + keyFr(x.k).slice(0, 5) + "</text>"; lastLab = e.cx; }
     });
     if (!n) s += '<text x="190" y="75.5" text-anchor="middle" font-size="12" fill="var(--muted)">rien depuis</text>';
     s += '<text x="4" y="122" font-size="11" fill="var(--muted)">Dernier équilibrage</text>' + (R.label.indexOf("hivernage") === 0 ? '<text x="4" y="136" font-size="11" fill="var(--muted)">hivernage</text>' : "") +
@@ -1466,24 +1573,26 @@
     var h = '<div class="card bal-head">' + collHead("balFriseOff", "Graphique dépenses Essence", "Dernier équilibrage : " + keyFr(R.start) + " · " + litF(R.litres) + " consommés").replace('aria-expanded="' + !!ui.balFriseOff + '"', 'aria-expanded="' + !ui.balFriseOff + '"');
     if (ui.balFriseOff) return h + '<div class="small" style="margin-top:6px"><b>' + balResultText(R) + "</b></div></div>";
     h += s +
-      '<div class="legend"><span>' + dropIc("YC") + "Versé par Yann</span><span>" + dropIc("OC") + 'Versé par Olivier</span><span><i style="display:inline-block;width:12px;height:9px;border:2px solid var(--run);border-radius:2px;margin-right:4px;vertical-align:-1px"></i>Session mixte</span></div>';
-    var nP = { YC: 0, OC: 0 }; R.P.forEach(function (p) { nP[payer(p.m)]++; });
+      '<div class="legend"><span>' + dropIc("YC") + "Versé par Yann</span><span>" + dropIc("OC") + 'Versé par Olivier</span>' + (R.mis.COM.L > 0.05 ? "<span>" + dropIc("COM") + "Budget commun</span>" : "") + '<span><i style="display:inline-block;width:12px;height:9px;border:2px solid var(--run);border-radius:2px;margin-right:4px;vertical-align:-1px"></i>À régulariser</span></div>';
+    var nP = { YC: 0, OC: 0, COM: 0 }; R.P.forEach(function (p) { nP[payer(p.m)]++; });
     h += '<div class="kpis" style="margin-top:10px">' + ["YC", "OC"].map(function (f) { var m = R.mis[f]; return '<div class="kpi"><span class="label">Versé · ' + FAM[f].s + '</span><span class="v" style="color:' + col[f] + '">' + int0.format(m.L) + ' <small>L</small></span><span class="s">' + nP[f] + " versement" + (nP[f] > 1 ? "s" : "") + " · " + eur.format(m.E) + "</span></div>"; }).join("") + "</div>";
-    // sessions mixtes : seules elles croisent l'essence d'une famille avec le temps de l'autre
-    var mix = R.S.filter(function (x) { return famOf(x) === "MIX"; }), solo = { YC: 0, OC: 0 }, T = { YC: 0, OC: 0 }, D = { YC: 0, OC: 0 }, LL = { YC: 0, OC: 0 };
-    R.S.forEach(function (x) { var f = famOf(x), t = x.fam.YC + x.fam.OC; if (f !== "MIX") solo[f] += t; T.YC += x.fam.YC; T.OC += x.fam.OC; D.YC += x.due.YC; D.OC += x.due.OC; LL.YC += (x.L || 0) * x.tY; LL.OC += (x.L || 0) * (1 - x.tY); });
-    h += '<div class="label" style="margin-top:12px">Sessions mixtes à régulariser</div>';
-    if (!mix.length) h += '<div class="small muted">Aucune session mixte' + (R.S.length ? " : chaque famille a navigué seule (" + Math.round(solo.YC) + " min Yann, " + Math.round(solo.OC) + " min Olivier)." : ".") + "</div>";
-    else h += '<table class="rtable"><thead><tr><th>Date</th><th style="color:var(--oc)">Olivier</th><th style="color:var(--yc)">Yann</th></tr></thead><tbody>' +
-      mix.map(function (x) { return "<tr><td>" + keyFr(x.k).slice(0, 5) + "</td><td>" + Math.round(x.fam.OC) + " min · " + dec1.format((x.L || 0) * (1 - x.tY)) + " L</td><td>" + Math.round(x.fam.YC) + " min · " + dec1.format((x.L || 0) * x.tY) + " L</td></tr>"; }).join("") +
-      (solo.YC + solo.OC > 0.5 ? '<tr><td class="muted">+ seuls</td><td class="muted">' + Math.round(solo.OC) + ' min</td><td class="muted">' + Math.round(solo.YC) + " min</td></tr>" : "") + "</tbody></table>";
-    // totaux depuis l'équilibrage : seul le croisement (essence payée par l'autre) donne lieu à l'ajustement
-    var net = R.yForO - R.oForY, oDoit = net > 0.005, yDoit = net < -0.005, ec = Math.abs(net);
+    // v2.1 : sessions à régulariser (bidons croisés, session partagée, réservoir commun pris ou remis) ; les autres sont exclues
+    var mix = R.S.filter(function (x) { return Math.abs(x.eff || 0) >= 0.005; }), nEx = R.S.length - mix.length, T = { YC: 0, OC: 0 }, D = { YC: 0, OC: 0 }, LL = { YC: 0, OC: 0 };
+    R.S.forEach(function (x) { T.YC += x.fam.YC; T.OC += x.fam.OC; D.YC += x.due.YC; D.OC += x.due.OC; LL.YC += (x.L || 0) * x.tY; LL.OC += (x.L || 0) * (1 - x.tY); });
+    h += '<div class="label" style="margin-top:12px">Sessions à régulariser</div>';
+    if (!mix.length) h += '<div class="small muted">Aucune' + (R.S.length ? " : chaque famille a consommé ses propres bidons (" + Math.round(T.YC) + " min Yann, " + Math.round(T.OC) + " min Olivier)." : ".") + "</div>";
+    else h += '<table class="rtable"><thead><tr><th>Date</th><th style="color:var(--oc)">Olivier</th><th style="color:var(--yc)">Yann</th><th>Effet</th></tr></thead><tbody>' +
+      mix.map(function (x) { return "<tr><td>" + keyFr(x.k).slice(0, 5) + "</td><td>" + Math.round(x.fam.OC) + " min · " + dec1.format((x.L || 0) * (1 - x.tY)) + " L</td><td>" + Math.round(x.fam.YC) + " min · " + dec1.format((x.L || 0) * x.tY) + ' L</td><td class="' + (x.eff > 0 ? "n-yc" : "n-oc") + '">' + (x.eff > 0 ? "O → Y " : "Y → O ") + eur.format(Math.abs(x.eff)) + "</td></tr>"; }).join("") +
+      (nEx ? '<tr><td class="muted" colspan="4">+ ' + nEx + " session" + (nEx > 1 ? "s" : "") + " exclue" + (nEx > 1 ? "s" : "") + " (même famille)</td></tr>" : "") + "</tbody></table>";
+    // totaux depuis l'équilibrage : bidons de l'autre famille et réservoir commun donnent lieu à l'ajustement
+    var net = R.net, oDoit = net > 0.005, yDoit = net < -0.005, ec = Math.abs(net);
     var ecTd = function (neg) { return '<td style="color:var(' + (ec < 0.005 ? "--muted" : neg ? "--bad" : "--ok") + ')"><b>' + (ec < 0.005 ? "0,00 €" : (neg ? "− " : "+ ") + eur.format(ec)) + "</b></td>"; };
     if (R.S.length) h += '<div class="label" style="margin-top:12px">Total depuis l’équilibrage</div><table class="rtable"><thead><tr><th></th><th style="color:var(--oc)">Olivier</th><th style="color:var(--yc)">Yann</th></tr></thead><tbody>' +
       "<tr><td>Temps</td><td>" + Math.round(T.OC) + " min</td><td>" + Math.round(T.YC) + " min</td></tr>" +
       "<tr><td>Consommé</td><td>" + eur.format(D.OC) + '<span class="sub">' + dec1.format(LL.OC) + " L</span></td><td>" + eur.format(D.YC) + '<span class="sub">' + dec1.format(LL.YC) + " L</span></td></tr>" +
-      "<tr><td>dont essence payée par l’autre</td><td>" + eur.format(R.yForO) + "</td><td>" + eur.format(R.oForY) + "</td></tr>" +
+      "<tr><td>dont bidons de l’autre</td><td>" + eur.format(R.yForO) + "</td><td>" + eur.format(R.oForY) + "</td></tr>" +
+      (R.tank.YC + R.tank.OC > 0.005 ? "<tr><td>dont réservoir commun</td><td>" + eur.format(R.tank.OC) + "</td><td>" + eur.format(R.tank.YC) + "</td></tr>" : "") +
+      (R.gain.YC + R.gain.OC > 0.005 ? "<tr><td>Remis au réservoir</td><td>" + eur.format(R.gain.OC) + "</td><td>" + eur.format(R.gain.YC) + "</td></tr>" : "") +
       "<tr><td><b>Écart</b></td>" + ecTd(oDoit) + ecTd(yDoit) + "</tr></tbody></table>";
     var bid = (SPEC.bidon || 20) * lastPrixL();
     h += '<div class="alert' + (R.amount < 0.5 ? " ok" : "") + '"><b>' + balResultText(R) + "</b>" + (R.amount >= 0.5 ? "≈ " + dec1.format(R.amount / bid) + " bidon. Les comptes repartent à 0 une fois l’équilibrage validé (étape 4)." : "") + "</div></div>";
@@ -1494,41 +1603,47 @@
     var endFr = R.end > R.start ? keyFr(R.end) : todayFr();
     h += balFriseHtml(R);
     // 1. essence mise dans le bateau
-    var r0 = R.pool0.L.YC + R.pool0.L.OC, stY = 0, stO = 0;
+    var r0 = R.pool0.L, stY = 0, stO = 0;
     bidons.forEach(function (b) { if (b.f === "OC") stO += b.litres; else stY += b.litres; });
     h += '<div class="card bal-card"><div class="step"><b>1</b>Essence mise dans le bateau</div>' +
-      (r0 > 0.05 ? '<div class="bal-l small muted"><span>Déjà dans le réservoir au départ</span><span>' + int0.format(r0) + " L · " + eur.format(R.pool0.E.YC + R.pool0.E.OC) + "</span></div>" : "") +
-      ["YC", "OC"].map(function (f) { var m = R.mis[f]; return '<div class="bal-l"><span>' + dot(f) + FAM[f].n + '</span><span>' + int0.format(m.L) + " L · " + eur.format(m.E) + (m.L > 0.05 ? ' <span class="muted">(' + dec2.format(m.E / m.L) + " €/L)</span>" : "") + "</span></div>"; }).join("") +
+      (r0 > 0.05 ? '<div class="bal-l small muted"><span>Déjà dans le réservoir commun au départ</span><span>' + int0.format(r0) + " L · " + eur.format(R.pool0.E) + "</span></div>" : "") +
+      ["YC", "OC", "COM"].filter(function (f) { return f !== "COM" || R.mis.COM.L > 0.05; }).map(function (f) { var m = R.mis[f]; return '<div class="bal-l"><span>' + (f === "COM" ? "Budget commun (plein)" : dot(f) + FAM[f].n) + '</span><span>' + int0.format(m.L) + " L · " + eur.format(m.E) + (m.L > 0.05 ? ' <span class="muted">(' + dec2.format(m.E / m.L) + " €/L)</span>" : "") + "</span></div>"; }).join("") +
       (stY + stO > 0.05 ? '<div class="small muted bal-sep">Bidons encore en stock : ' + [stY > 0.05 ? int0.format(stY) + " L payés par Yann" : "", stO > 0.05 ? int0.format(stO) + " L payés par Olivier" : ""].filter(Boolean).join(", ") + ". Ils compteront quand ils seront versés.</div>" : "") + "</div>";
     // 2. essence consommée, session par session
     h += '<div class="card bal-card"><div class="step"><b>2</b>Essence consommée, session par session</div>';
     if (!R.S.length) h += '<div class="small muted">Aucune session depuis le dernier équilibrage.</div>';
     R.S.forEach(function (x, i) {
-      var cross = (x.yForO || 0) + (x.oForY || 0), one = cross < 0.005, s = x.s; // rien à équilibrer : aucune essence payée par l'autre famille
+      var one = Math.abs(x.eff) < 0.005, s = x.s; // rien à équilibrer : bidons payés et consommés par la même famille, réservoir au même niveau
       h += '<div class="bal-s' + (i ? " bal-sep" : "") + '"><div><b>' + esc(keyFr(x.k).slice(0, 5)) + " · " + Math.round(x.eMin) + ' min</b><span class="small muted">' + dot("YC") + Math.round(x.fam.YC) + " min · " + dot("OC") + Math.round(x.fam.OC) + " min" + (x.fam.pass ? " · " + x.fam.pass + " passager" + (x.fam.pass > 1 ? "s" : "") + " non compté" + (x.fam.pass > 1 ? "s" : "") : "") + "</span>" +
-        (ui.bal2How ? '<span class="small muted">' + esc(x.howTxt) + (s.mode === "manuel" ? " · saisie manuelle" : "") + "</span>" : "") + "</div>" +
+        (ui.bal2How ? '<span class="small muted">' + esc(x.howTxt || "") + (s.mode === "manuel" ? " · saisie manuelle" : "") + "</span>" : "") + "</div>" +
         '<div class="bal-r"><b>' + dec1.format(x.L || 0) + " L · " + eur.format(x.cost || 0) + "</b>" +
-        (one ? '<span class="tag">' + (x.tY > 0.999 || x.tY < 0.001 ? "une seule famille, " : "") + "rien à équilibrer</span>" : '<span class="small muted">Y ' + eur.format(x.due.YC) + " · O " + eur.format(x.due.OC) + "</span>" +
-          '<span class="small bal-x">' + [x.yForO >= 0.005 ? eur.format(x.yForO) + " payés par Yann pour Olivier" : "", x.oForY >= 0.005 ? eur.format(x.oForY) + " payés par Olivier pour Yann" : ""].filter(Boolean).join(" · ") + "</span>") + "</div></div>";
-      if (x.exces > 0.5) h += '<div class="small bal-warn">' + dec1.format(x.exces) + " L consommés au-delà de l’essence notée dans le réservoir : comptés au prix moyen, sans payeur (pas d’équilibrage).</div>";
+        (one ? '<span class="tag">' + (x.tY > 0.999 || x.tY < 0.001 ? "une seule famille, " : "") + "exclue de la balance</span>" : '<span class="small muted">Y ' + eur.format(x.due.YC) + " · O " + eur.format(x.due.OC) + "</span>" +
+          '<span class="small bal-x">' + balEffTxt(x.eff) + "</span>") + "</div></div>";
+      x.notes.forEach(function (n) { h += '<div class="small bal-warn">' + esc(n) + "</div>"; });
     });
     // v1.9.6 : commentaires repliés (toujours fermés à l'ouverture de l'app)
     if (R.S.length) h += '<button class="coll bal-sub bal-sep" data-coll="bal2How" aria-expanded="' + !!ui.bal2How + '"><span class="ct"><span class="small muted">Détail du calcul des litres</span></span>' + TRI + "</button>";
-    if (ui.bal2How) h += '<div class="small muted">Litres consommés : essence versée pour refaire le plein après la session, sinon baisse de la jauge (au 1/16 près, environ 8 L), sinon temps moteur × ' + int0.format(SPEC.conso || 13) + " L/h. Répartition au temps de chaque famille, passagers non comptés.</div>";
+    if (ui.bal2How) h += '<div class="small muted">Jauge supposée identique en début et en fin de session : la session consomme les bidons versés pour elle (avant, pendant, ou dans les 2 h après la fin pour remettre à niveau). Quand un niveau est connu (plein refait juste après, sinon jauge de fin notée), la consommation est recalculée : niveau laissé par la session précédente + versé − niveau de fin. Ni bidon ni jauge : temps moteur × ' + int0.format(SPEC.conso || 13) + " L/h, pris dans le réservoir commun.</div>";
     h += "</div>";
     // 3. qui a payé l'essence de qui
-    var net = R.yForO - R.oForY;
+    var net = R.net, tk = R.tank.YC + R.tank.OC > 0.005, gn = R.gain.YC + R.gain.OC > 0.005;
     h += '<div class="card bal-card"><div class="step"><b>3</b>Qui a payé l’essence de qui</div>' +
       // v1.9.7 : prénoms en couleur, sans « par », pour tenir sur une ligne ; « Écart = … » aligné à droite
-      '<div class="bal-l"><span>Payée <b class="n-yc">Yann</b>, consommée <b class="n-oc">Olivier</b></span><b>' + eur.format(R.yForO) + "</b></div>" +
-      '<div class="bal-l"><span>Payée <b class="n-oc">Olivier</b>, consommée <b class="n-yc">Yann</b></span><b>' + eur.format(R.oForY) + "</b></div>" +
+      '<div class="bal-l"><span>Bidons <b class="n-yc">Yann</b>, consommés <b class="n-oc">Olivier</b></span><b>' + eur.format(R.yForO) + "</b></div>" +
+      '<div class="bal-l"><span>Bidons <b class="n-oc">Olivier</b>, consommés <b class="n-yc">Yann</b></span><b>' + eur.format(R.oForY) + "</b></div>" +
+      (tk ? '<div class="bal-l"><span>Réservoir commun pris par <b class="n-yc">Yann</b></span><b>' + eur.format(R.tank.YC) + "</b></div>" +
+        '<div class="bal-l"><span>Réservoir commun pris par <b class="n-oc">Olivier</b></span><b>' + eur.format(R.tank.OC) + "</b></div>" : "") +
+      (gn ? '<div class="bal-l"><span>Remis au réservoir par <b class="n-yc">Yann</b> / <b class="n-oc">Olivier</b></span><b>' + eur.format(R.gain.YC) + " / " + eur.format(R.gain.OC) + "</b></div>" : "") +
+      (tk || gn ? '<div class="small muted">Le réservoir est commun (plein payé moitié-moitié) : ce qu’une famille y prend sans le remplacer est à sa charge, la moitié revient donc à l’autre famille ; ce qu’elle y laisse en plus lui est rendu pour moitié.</div>' : "") +
       '<div class="bal-ec bal-sep">Écart = <b>' + (Math.abs(net) < 0.005 ? "0,00 €" : eur.format(Math.abs(net))) + "</b>" + (Math.abs(net) < 0.005 ? "" : '<span class="small muted">en faveur ' + (net > 0 ? "de Yann" : "d’Olivier") + "</span>") + "</div></div>";
-    // 4. ajustement proposé (modifiable)
-    var dir = ui.balDir || R.from, amt = ui.balAmt != null ? ui.balAmt : R.amount;
+    // 4. ajustement proposé : détail par ligne (part d'Olivier modifiable), puis montant global (modifiable)
+    var dir = ui.balDir || R.from, amt = ui.balAmt != null ? ui.balAmt : R.amount, mod = ui.balAmt != null || ui.balDir || R.edited;
     h += '<div class="card bal-card bal-prop"><div class="step"><b>4</b>Ajustement proposé</div>' +
       '<div class="small muted">Équilibrage essence du ' + keyFr(R.start) + " au " + endFr + "</div>" +
+      '<div class="bal-lines">' + balLinesHtml(R) + "</div>" +
+      '<div class="small muted bal-sep">Total proposé : <b>' + balResultText(R) + "</b></div>" +
       segHtml("fam mini", "data-baldir", [["OC", "Olivier doit à Yann"], ["YC", "Yann doit à Olivier"]], dir) +
-      '<div class="bal-amt"><input id="balAmt" inputmode="decimal" value="' + dec2.format(amt) + '" aria-label="Montant de l’équilibrage"><span>€</span>' + (ui.balAmt != null || ui.balDir ? '<button class="btn link" id="balReset">Revenir au calcul (' + eur.format(R.amount) + ")</button>" : "") + "</div>" +
+      '<div class="bal-amt"><input id="balAmt" inputmode="decimal" value="' + dec2.format(amt) + '" aria-label="Montant de l’équilibrage"><span>€</span>' + (mod ? '<button class="btn link" id="balReset">Tout revenir au calcul</button>' : "") + "</div>" +
       // v1.9.7 : la phrase « Balance des comptes » est retirée ici, elle figure à l'étape 5
       '<button class="btn" id="balValider"' + (canValidate() ? "" : " disabled") + ">Valider l’équilibrage</button>" + (canValidate() ? "" : RESERVE_TXT) +
       '<div class="small muted">' + balResteTxt(R) + "</div></div>";
@@ -1536,10 +1651,9 @@
     // explication et historique, repliés
     h += '<div class="card">' + collHead("balHow", "Comment ça marche ?", "le calcul en détail");
     if (ui.balHow) h += '<div class="small bal-how"><p>Chaque achat d’essence est d’abord compté en entier pour la famille qui l’a payé. L’équilibrage corrige ensuite selon qui a consommé quoi.</p>' +
-      "<p>Le réservoir est suivi comme un mélange : chaque litre versé garde la famille qui l’a payé. Une session consomme ce mélange.</p>" +
-      "<p>Litres consommés : si le bateau a été refait plein après la session (en fin de session ou au début de la suivante), l’essence versée entre deux pleins est exactement la consommation ; sinon on prend la baisse de la jauge ; pour une session saisie à la main, le temps moteur × " + int0.format(SPEC.conso || 13) + " L/h.</p>" +
-      "<p>Le coût est réparti au temps de chaque famille (tours et temps commun ; passagers non comptés ; mécanique 50/50). Seuls les croisements comptent : l’essence payée par une famille et consommée par l’autre.</p>" +
-      "<p>En validant, l’écart (modifiable) s’ajoute à la balance des comptes, et la période suivante commence. L’essence restée dans le réservoir passe à la période suivante.</p></div>";
+      "<p>En début de saison, le bateau est mis au plein sur le budget commun. Le réservoir est commun : chacun le remet au niveau où il l’a trouvé. Une session consomme donc les bidons versés pour elle (avant, pendant, ou dans les 2 h après pour remettre à niveau).</p>" +
+      "<p>1. Bidons payés et consommés par la même famille : exclus de la balance (sessions sans contour sur le graphique).<br>2. Bidons d’une famille consommés par l’autre : leur coût est refacturé à l’autre famille.<br>3. Session partagée : coût des bidons réparti au temps de chaque famille (tours et temps commun ; passagers non comptés ; mécanique 50/50), modifiable ligne par ligne.<br>4. Réservoir : la différence entre le niveau de départ et celui de fin (plein refait ou jauge notée) donne des litres, valorisés au prix moyen du réservoir, à la charge de la famille qui les a consommés (au prorata du temps si la session est partagée). Le plein étant payé moitié-moitié, la moitié revient à l’autre famille. Ce qui est remis en plus est rendu pour moitié.</p>" +
+      "<p>En validant, l’écart (modifiable) s’ajoute à la balance des comptes, et la période suivante commence. L’essence restée dans le réservoir commun passe à la période suivante.</p></div>";
     h += "</div>" + balHistHtml();
     return h;
   }
@@ -3470,7 +3584,8 @@
       reglForm = null; save(1); toast(savedMsg("Règlement de " + eur.format(rgm) + " enregistré.")); return render();
     }
     if (ds.baldir) { var ba0 = document.getElementById("balAmt"); if (ba0) ui.balAmt = Math.max(0, parseNum(ba0.value)); ui.balDir = ds.baldir; return render(); }
-    if (b.id === "balReset") { ui.balAmt = null; ui.balDir = ""; return render(); }
+    if (b.id === "balReset") { ui.balAmt = null; ui.balDir = ""; ui.balEdit = {}; return render(); }
+    if (ds.beclr) { if (ui.balEdit) delete ui.balEdit[ds.beclr]; ui.balAmt = null; ui.balDir = ""; return render(); } // v2.1 : une ligne revient au calcul
     if (b.id === "balValider") {
       if (!reserveOk()) return;
       var RB = computeBalEss(), ai = document.getElementById("balAmt"), amt = Math.round(Math.max(0, ai ? parseNum(ai.value) : RB.amount) * 100) / 100, dir = ui.balDir || RB.from;
@@ -3478,8 +3593,12 @@
       // écriture d'équilibrage : comptée dans la balance des comptes (dette déjà intégrée, pas de virement séparé)
       dettes.push({ id: uid(), kind: "essence", v: 2, from: dir, to: dir === "OC" ? "YC" : "OC", eur: amt, calc: RB.amount, calcFrom: RB.from, d: todayFr(), date: todayIso(), debut: RB.start, fin: fin, regle: true,
         note: "Équilibrage essence du " + keyFr(RB.start) + " au " + (RB.ready ? keyFr(RB.end) : todayFr()) + " (" + nS + " session" + (nS > 1 ? "s" : "") + ", " + dec1.format(RB.litres) + " L" + (adj ? ", calculé " + eur.format(RB.amount) + ", ajusté" : "") + ")",
-        detail: { reste: RB.reste, litres: Math.round(RB.litres * 10) / 10, cout: Math.round(RB.cout * 100) / 100, yForO: Math.round(RB.yForO * 100) / 100, oForY: Math.round(RB.oForY * 100) / 100 } });
-      ui.balAmt = null; ui.balDir = ""; save(1); toast(savedMsg("Équilibrage validé : " + (amt >= 0.5 ? FAM[dir].s + " doit " + eur.format(amt) + " à " + FAM[dir === "OC" ? "YC" : "OC"].s + ", ajouté à la balance des comptes." : "rien à ajouter."))); return render();
+        detail: { reste: RB.reste, litres: Math.round(RB.litres * 10) / 10, cout: Math.round(RB.cout * 100) / 100, yForO: Math.round(RB.yForO * 100) / 100, oForY: Math.round(RB.oForY * 100) / 100,
+          // v2.1 : réservoir commun et lignes de la balance (part d'Olivier, effet), pour garder la trace des modifications à la main
+          regle: 3, tank: { YC: Math.round(RB.tank.YC * 100) / 100, OC: Math.round(RB.tank.OC * 100) / 100 }, gain: { YC: Math.round(RB.gain.YC * 100) / 100, OC: Math.round(RB.gain.OC * 100) / 100 },
+          lignes: RB.S.filter(function (x) { return Math.abs(x.eff) >= 0.005 || x.rows.some(function (r) { return r.edited; }); }).map(function (x) { return { s: x.id, d: x.k.slice(0, 10), L: Math.round(x.L * 10) / 10, rows: x.rows.map(function (r) { return { k: r.kind, p: r.payer, L: Math.round(r.L * 10) / 10, E: Math.round(r.E * 100) / 100, O: r.parts ? Math.round(r.parts.OC * 100) / 100 : null, man: !!r.edited, eff: Math.round(r.eff * 100) / 100 }; }) }; })
+            .concat(RB.hors.map(function (r) { return { s: "hors", d: r.k.slice(0, 10), rows: [{ k: r.kind, p: r.payer, L: Math.round(r.L * 10) / 10, E: Math.round(r.E * 100) / 100, eff: Math.round(r.eff * 100) / 100 }] }; })) } });
+      ui.balAmt = null; ui.balDir = ""; ui.balEdit = {}; save(1); toast(savedMsg("Équilibrage validé : " + (amt >= 0.5 ? FAM[dir].s + " doit " + eur.format(amt) + " à " + FAM[dir === "OC" ? "YC" : "OC"].s + ", ajouté à la balance des comptes." : "rien à ajouter."))); return render();
     }
     if (ds.balregle) {
       if (!reserveOk()) return;
@@ -3580,6 +3699,7 @@
       return;
     }
     if (el.id === "cWho") { corrForm.who = el.value; return; }
+    if (el.classList.contains("bal-ed")) { ui.balEdit = ui.balEdit || {}; ui.balEdit[el.dataset.bek] = Math.max(0, parseNum(el.value)); ui.balAmt = null; ui.balDir = ""; return render(); } // v2.1 : part d'Olivier d'une ligne
     if (el.id === "balAmt") { ui.balAmt = Math.max(0, parseNum(el.value)); var be = document.getElementById("balEff"); if (be) be.innerHTML = balEffHtml(computeBalEss(), ui.balAmt, ui.balDir || computeBalEss().from); return; }
     if (el.id === "biL" || el.id === "biP") { balForm = balForm || {}; balForm[el.id === "biL" ? "litres" : "prixL"] = parseNum(el.value); return render(); }
     if (el.dataset.mnt) { maint[Number(el.dataset.mnt)][el.dataset.mnf] = el.value; save(1); return render(); }
