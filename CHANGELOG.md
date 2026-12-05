@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 2.1.1 — 2026-12-05
+
+- Balance essence : réservoir pris sans être remplacé dû en entier par la famille qui l'a consommé (chacune sa part si session partagée) ; réservoir remonté rendu en entier
+- Plus de contrôle de jauge au temps moteur : la jauge fait foi, conso moyenne (L/h) affichée par session
+- Sessions à régulariser : litres entiers, litres bidon et litres réservoir séparés (− si le réservoir remonte), famille de la session à gauche de la flèche
+- Détail par ligne : Réservoir commun (remis par …) en litres négatifs
+
 ## 2.1.0 — 2026-12-05
 
 - Balance essence : réservoir commun (plein de début de saison sur le budget commun), bidons rattachés à leur session (avant, pendant, ou 2 h après pour remettre à niveau)
