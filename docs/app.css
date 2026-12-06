@@ -1691,16 +1691,31 @@ body.camp-mode .tabs { display: none; }
 .quick .qa-big .qa-t { font-size: 13px; line-height: 1.05; text-align: center; min-height: 28px; display: flex; align-items: center; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .quick .qa-session { border-color: #8f5626; --edge: #1f1005; box-shadow: 0 4px 0 var(--edge), 0 12px 18px -10px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .1); } }
 :root[data-theme="dark"] .quick .qa-session { border-color: #8f5626; --edge: #1f1005; box-shadow: 0 4px 0 var(--edge), 0 12px 18px -10px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .1); }
-/* v2.1 : balance essence, détail par ligne (encart 4) */
-.bal-card > .bal-lines { margin-left: 30px; display: grid; gap: 8px; }
-.bal-ses { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--surface-2); }
-.bal-ses-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
-.bal-ses-h b { font-weight: 600; }
-.bal-ln { display: grid; gap: 3px; padding-top: 6px; border-top: 1px dashed var(--line); }
-.bal-ln-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
-.bal-ln-e { font-weight: 600; color: var(--accent); white-space: nowrap; }
-.bal-ln-e.zero { color: var(--muted); font-weight: 400; }
+/* v2.1 : balance essence, parts modifiables ; v2.1.2 : ajustement d'une session ouvert par ✎ dans le tableau de l'encart 2 */
 .bal-ln-p { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; }
 .bal-ln-p label { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
 .bal-ed { width: 78px; text-align: right; font: 600 15px var(--f-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .bal-ses-t { text-align: right; font-size: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+/* v2.1.2 : encarts 2 et 3 de la balance en tableaux */
+.bal-card > .bal-tw { margin-left: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.bal-tab { font-size: 12px; }
+.bal-tab th, .bal-tab td { padding: 5px 3px; white-space: nowrap; }
+.bal-tab th { font-size: 8.5px; letter-spacing: .04em; line-height: 1.25; }
+.bal-tab td.bt-t, .bal-tab td.bt-d { font-size: 11px; line-height: 1.45; }
+.bal-tab td.bt-t .dot { margin-right: 0; }
+.bal-tab td.bt-t .tn { display: inline-block; min-width: 1.9em; text-align: right; }
+.bal-tab th, .bal-tab td { padding-left: 2px; padding-right: 2px; }
+.bal-tab td.bt-d { font-size: 10.5px; }
+.bal-tab td.bt-c { font-style: italic; }
+.bal-tab tr.bal-ex td { color: var(--muted); }
+.bal-tab tbody td, .bal-tab tfoot td { line-height: 16px; vertical-align: top; }
+.bal-tab td.bt-mod { color: var(--warn); font-weight: 600; }
+.bt-ed { display: block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 99px; background: var(--accent-soft); color: var(--accent); font: 600 11px/16px var(--f-body); cursor: pointer; }
+.bt-ed.on { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.bt-ed[aria-expanded="true"] { background: var(--accent-bg, var(--accent)); border-color: var(--accent); color: #fff; }
+.bal-tab tr.bal-edr td { white-space: normal; text-align: left; padding: 6px 4px 10px; background: var(--surface-2); color: var(--ink); line-height: 1.4; }
+.bal-sed { display: grid; gap: 8px; font-size: 13.5px; }
+.bal-sed-r { display: grid; gap: 4px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.bal-tab tfoot td, .bal-tab3 tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+.bal-tab3 td:first-child { white-space: normal; }
+.bal-tab3 td { font-size: 13px; }

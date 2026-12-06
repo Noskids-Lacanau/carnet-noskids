@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 2.1.2 — 2026-12-06
+
+- Balance essence : encart 2 en tableau, une ligne par session, parts bidon et réservoir de chaque famille
+- Bouton ✎ par session pour ajuster la répartition ; encart 4 réduit à l'équilibrage proposé
+- Encart 3 en colonnes Yann / Olivier ; sessions à régulariser sur une ligne ; textes allégés
+
 ## 2.1.1 — 2026-12-05
 
 - Balance essence : réservoir pris sans être remplacé dû en entier par la famille qui l'a consommé (chacune sa part si session partagée) ; réservoir remonté rendu en entier
