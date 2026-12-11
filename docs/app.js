@@ -126,7 +126,7 @@
   }
 
   /* ---------- État ---------- */
-  var APP_VERSION = "2.1.2", SCHEMA = 1;
+  var APP_VERSION = "2.2.0", SCHEMA = 1;
   var tab = "accueil", nextId = Date.now() % 100000, picker = null, startList = [], startJauge = 16, startPilote = "yann";
   var sortie = { active: false, compteurDeb: 0, tours: [], participants: [] };
   var gap = { open: false, rat: "auto", key: "" };
@@ -1798,6 +1798,222 @@
       toast("Fichier Excel téléchargé.");
     }).catch(function (e) { toast(e.message); });
   }
+  /* ---------- Rapport PDF (v2.2.0) ----------
+     Page de paramétrage (Activité > Rapport PDF), réservée à Yann et Olivier : une année, comparer ou cumuler plusieurs années,
+     sections au choix (pratique, finances par nature, balance). Le rapport s'ouvre en aperçu A4 ; « Enregistrer en PDF »
+     passe par l'impression du téléphone (choisir « Enregistrer au format PDF »), sans module extérieur : fonctionne hors ligne. */
+  var rap = { mode: "comp", ys: [], sec: { prat: true, fin: true, bal: false } };
+  var NATURES = [
+    ["maint", "Maintenance", "entretien, réparations"],
+    ["mat", "Matériel ski et accastillage", "matériel bateau, matériel de ski et de loisir"],
+    ["adm", "Assurance et administratif", "assurance, adhésions, taxes, corps mort"],
+    ["ess", "Essence", ""],
+    ["amort", "Amortissement et usure moteur", ""],
+    ["autres", "Autres", "divers, remboursements, recettes invités déduites"]
+  ];
+  var NAT_COL = { maint: "#0a7682", mat: "#7a5bd6", adm: "#d98a00", ess: "#e2603a", amort: "#587080", autres: "#a9b9c0" };
+  function natOf(d) {
+    if (d.cat === "Essence") return "ess";
+    if (FIXED_CATS[d.cat]) return "adm";
+    if (d.cat === "Entretien" || d.cat === "Réparation") return "maint";
+    if (d.cat === "Matériel bateau" || d.cat === "Matériel loisir") return "mat";
+    return "autres";
+  }
+  function rapYearsAll() {
+    var s = {};
+    Object.keys(YEARS).forEach(function (y) { if (YEARS[y].min > 0 || YEARS[y].fixes > 0 || YEARS[y].essence > 0) s[y] = 1; });
+    depenses.forEach(function (d) { var y = depYear(d); if (y && d.cat !== REGL) s[y] = 1; });
+    return Object.keys(s).filter(function (y) { return /^\d{4}$/.test(y); }).sort();
+  }
+  function rapInit() {
+    var all = rapYearsAll();
+    rap.ys = rap.ys.filter(function (y) { return all.indexOf(y) >= 0; });
+    if (!rap.ys.length) rap.ys = rap.mode === "seule" ? all.slice(-1) : all.slice(-2);
+    return all;
+  }
+  function rapCols() { return rap.mode === "comp" ? rap.ys.map(function (y) { return [y]; }) : rap.mode === "cumul" ? [rap.ys.slice()] : [rap.ys.slice(-1)]; }
+  function rapColLabel(ys) { return ys.length === 1 ? ys[0] : ys[0] + "-" + ys[ys.length - 1] + (ys.length < Number(ys[ys.length - 1]) - Number(ys[0]) + 1 ? " (" + ys.join(", ") + ")" : ""); }
+  function renderRapport() {
+    var h = '<button class="btn link" data-fin="bilan">← Retour à l’activité</button>';
+    if (!canValidate()) return h + '<div class="alert ro-note"><b>Réservé à Yann et Olivier</b>Le rapport PDF s’ouvre après le choix « Je suis » (Admin, Connexion et partage).</div>';
+    var all = rapInit();
+    if (!all.length) return h + '<div class="alert"><b>Rien à présenter pour l’instant.</b>Le rapport apparaîtra avec les premières sessions ou dépenses.</div>';
+    var hint = rap.mode === "seule" ? "Une seule année : touchez celle à présenter." : rap.mode === "comp" ? "Les années choisies côte à côte, avec l’écart entre la première et la dernière." : "Les années choisies additionnées, comme une seule période.";
+    h += '<div class="card"><h3>Rapport PDF</h3><div class="small muted">États de synthèse à enregistrer en PDF, à imprimer ou à partager.</div>' +
+      '<div class="field"><span class="flabel">Mode</span>' + segHtml("", "data-rapmode", [["seule", "Une année"], ["comp", "Comparer"], ["cumul", "Cumuler"]], rap.mode) + "</div>" +
+      '<div class="field"><span class="flabel">Années</span><div class="chips">' + all.map(function (y) { return '<button class="chip" data-rapy="' + y + '" aria-pressed="' + (rap.ys.indexOf(y) >= 0) + '">' + y + "</button>"; }).join("") + '</div><div class="small muted">' + hint + "</div></div>" +
+      '<div class="field"><span class="flabel">Sections à inclure</span><div class="chips">' +
+      [["prat", "Pratique du ski"], ["fin", "Dépenses par nature"], ["bal", "Balance Yann / Olivier"]].map(function (s) { var on = !!rap.sec[s[0]]; return '<button class="chip" data-rapsec="' + s[0] + '" aria-pressed="' + on + '">' + (on ? "✓ " : "") + s[1] + "</button>"; }).join("") + "</div></div>" +
+      '<div class="actions"><button class="btn" id="rapGo">Voir le rapport</button></div></div>' +
+      '<div class="small muted">Dans l’aperçu, « Enregistrer en PDF » ouvre l’impression du téléphone : choisissez « Enregistrer au format PDF » comme imprimante.</div>';
+    return h;
+  }
+  function rapClick(ds) {
+    if (ds.rapmode) { rap.mode = ds.rapmode; if (rap.mode === "seule") rap.ys = rap.ys.slice(-1); return true; }
+    if (ds.rapy) {
+      var y = ds.rapy, i = rap.ys.indexOf(y);
+      if (rap.mode === "seule") rap.ys = [y];
+      else if (i >= 0) { if (rap.ys.length > 1) rap.ys.splice(i, 1); else toast("Gardez au moins une année."); }
+      else { rap.ys.push(y); rap.ys.sort(); }
+      return true;
+    }
+    if (ds.rapsec) { rap.sec[ds.rapsec] = !rap.sec[ds.rapsec]; return true; }
+    return false;
+  }
+  /* Temps de tours par personne et par activité sur des années (mêmes règles que la fiche pilote) */
+  function rapActs(ys) {
+    var P = {};
+    function add(pid, k, m) { if (!m) return; if (!P[pid]) P[pid] = { ski: 0, wake: 0 }; P[pid][k] += m; }
+    sessionsArr.forEach(function (s) {
+      if (ys.indexOf(yearOf(s)) < 0) return;
+      if (s.mode === "historique" || !s.tours) {
+        Object.keys(s.minutes || {}).forEach(function (pid) {
+          var m = Number(s.minutes[pid]) || 0, pp = person(pid), hw = pp && hasNum(pp.histWake) && String(pp.histWake) !== "" ? Math.max(0, Math.min(100, Number(pp.histWake))) / 100 : 0;
+          add(pid, "wake", m * hw); add(pid, "ski", m * (1 - hw));
+        });
+      }
+      (s.tours || []).forEach(function (t) { var m = Number(t.min) || 0; if (t.act === "wake") add(t.pid, "wake", m); else if (t.act !== "balade" && t.act !== "meca") add(t.pid, "ski", m); });
+    });
+    return P;
+  }
+  function famOfPid(pid) { var p = person(pid); if (!p) return "EXT"; return p.c === "EXT" ? "EXT" : CATF[p.c]; }
+  function rapFin(ys) {
+    var R = { n: {}, total: 0, min: 0, estime: false, items: [] };
+    NATURES.forEach(function (n) { R.n[n[0]] = 0; });
+    ys.forEach(function (y) {
+      var D = bilanData(boatOf(y), y);
+      R.min += D.min; R.total += D.total; if (D.estime) R.estime = true;
+      R.n.adm += D.fixes; R.n.ess += D.essence; R.n.amort += D.bateau + D.usure; R.n.autres += D.recettes;
+      D.it.autres.forEach(function (d) { R.n[natOf(d)] += Number(d.m) || 0; });
+      D.it.fixes.concat(D.it.autres, D.it.recettes, D.it.essence).forEach(function (d) { R.items.push(d); });
+    });
+    return R;
+  }
+  function pieSvg(parts, size) {
+    var tot = parts.reduce(function (a, p) { return a + Math.max(0, p[0]); }, 0), r = size / 2, c = r, a0 = -Math.PI / 2, s = '<svg class="rp-pie" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '">';
+    if (!(tot > 0)) return s + '<circle cx="' + c + '" cy="' + c + '" r="' + (r - 1) + '" fill="#eef3f5" stroke="#d3dfe3"/></svg>';
+    var nz = parts.filter(function (p) { return p[0] > 0; });
+    if (nz.length === 1) return s + '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" fill="' + nz[0][1] + '"/></svg>';
+    nz.forEach(function (p) {
+      var a1 = a0 + p[0] / tot * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0;
+      s += '<path d="M' + c + " " + c + "L" + (c + r * Math.cos(a0)).toFixed(2) + " " + (c + r * Math.sin(a0)).toFixed(2) + "A" + r + " " + r + " 0 " + big + " 1 " + (c + r * Math.cos(a1)).toFixed(2) + " " + (c + r * Math.sin(a1)).toFixed(2) + 'Z" fill="' + p[1] + '" stroke="#fff" stroke-width="1"/>';
+      a0 = a1;
+    });
+    return s + "</svg>";
+  }
+  function pct(v, t) { return t > 0 ? Math.round(v / t * 100) + " %" : "—"; }
+  function rapPieBlock(title, parts, fmt) {
+    var t = parts.reduce(function (a, p) { return a + Math.max(0, p[0]); }, 0);
+    return '<div class="rp-pieb"><div class="rp-pt">' + esc(title) + "</div>" + pieSvg(parts, 92) + '<div class="rp-leg">' +
+      parts.map(function (p) { return '<div><i style="background:' + p[1] + '"></i>' + esc(p[2]) + " <b>" + fmt(p[0]) + "</b> · " + (p[0] < 0 ? "en déduction" : pct(p[0], t)) + "</div>"; }).join("") + "</div></div>";
+  }
+  function rapPratique(cols) {
+    var h = '<section class="rp-sec"><h2>1. Pratique du ski</h2>';
+    h += '<h3>Temps moteur par famille</h3><div class="rp-note">Temps moteur réparti entre les familles (invités compris dans la famille qui invite), base du partage de l’essence.</div><div class="rp-pies">';
+    cols.forEach(function (ys) {
+      var f = { YC: 0, OC: 0 }; ys.forEach(function (y) { var a = YEARS[y]; if (a) { f.YC += a.fam.YC; f.OC += a.fam.OC; } });
+      h += rapPieBlock(rapColLabel(ys), [[f.YC, "#2f6fd6", "Famille Yann"], [f.OC, "#d23a3a", "Famille Olivier"]], hm);
+    });
+    h += "</div>";
+    var acts = cols.map(function (ys) { return rapActs(ys); });
+    h += '<h3>Temps par activité</h3><div class="rp-note">Temps de tours tractés (slalom, ski libre et formation comptés en ski). L’historique 2024-2025 est réparti selon la part de wake indiquée sur chaque fiche.</div><div class="rp-pies">';
+    cols.forEach(function (ys, i) {
+      var t = { ski: 0, wake: 0 }; Object.keys(acts[i]).forEach(function (pid) { t.ski += acts[i][pid].ski; t.wake += acts[i][pid].wake; });
+      h += rapPieBlock(rapColLabel(ys), [[t.ski, "#0a7682", "Ski"], [t.wake, "#d98a00", "Wake"]], hm);
+    });
+    h += "</div>";
+    h += '<h3>Les plus gros skieurs, par famille</h3>';
+    [["YC", "Famille Yann"], ["OC", "Famille Olivier"], ["EXT", "Extérieurs"]].forEach(function (g) {
+      var ids = {}; acts.forEach(function (A) { Object.keys(A).forEach(function (pid) { if (famOfPid(pid) === g[0] && A[pid].ski + A[pid].wake >= 1) ids[pid] = 1; }); });
+      var rows = Object.keys(ids).map(function (pid) {
+        var tots = acts.map(function (A) { return A[pid] ? A[pid].ski + A[pid].wake : 0; });
+        return { pid: pid, tots: tots, sum: tots.reduce(function (a, b) { return a + b; }, 0), last: acts[acts.length - 1][pid] || { ski: 0, wake: 0 } };
+      }).sort(function (a, b) { return b.sum - a.sum; });
+      if (!rows.length) return;
+      var dot = g[0] === "EXT" ? "#8a9aa2" : FAM[g[0]] && g[0] === "YC" ? "#2f6fd6" : "#d23a3a";
+      h += '<table class="rp-t"><thead><tr><th><i class="rp-dot" style="background:' + dot + '"></i>' + g[1] + "</th>";
+      if (cols.length > 1) h += cols.map(function (ys) { return "<th>" + esc(rapColLabel(ys)) + "</th>"; }).join("") + "<th>Écart</th>";
+      else h += "<th>Ski</th><th>Wake</th><th>Total</th>";
+      h += "</tr></thead><tbody>";
+      rows.forEach(function (r, i) {
+        var p = person(r.pid);
+        h += "<tr><td>" + (i + 1) + ". " + esc(p ? p.name : r.pid) + "</td>";
+        if (cols.length > 1) { h += r.tots.map(function (v) { return "<td>" + (v ? hm(v) : "—") + "</td>"; }).join(""); var dlt = r.tots[r.tots.length - 1] - r.tots[0]; h += "<td>" + (dlt ? (dlt > 0 ? "+ " : "− ") + hm(Math.abs(dlt)) : "=") + "</td>"; }
+        else h += "<td>" + (r.last.ski ? hm(r.last.ski) : "—") + "</td><td>" + (r.last.wake ? hm(r.last.wake) : "—") + "</td><td><b>" + hm(r.sum) + "</b></td>";
+        h += "</tr>";
+      });
+      h += "</tbody></table>";
+    });
+    return h + "</section>";
+  }
+  function rapFinances(cols) {
+    var F = cols.map(rapFin), two = cols.length > 1;
+    var h = '<section class="rp-sec"><h2>2. Dépenses par nature</h2><div class="rp-note">Coût complet du bateau, comme dans le Bilan : dépenses de la période, amortissement du bateau et usure du moteur. Les virements entre familles sont exclus.</div>';
+    h += '<div class="rp-pies">' + cols.map(function (ys, i) { return rapPieBlock(rapColLabel(ys), NATURES.map(function (n) { return [F[i].n[n[0]], NAT_COL[n[0]], n[1]]; }), function (v) { return eur0.format(v); }); }).join("") + "</div>";
+    h += '<table class="rp-t rp-fin"><thead><tr><th>Nature</th>' + cols.map(function (ys) { return "<th>" + esc(rapColLabel(ys)) + "</th>"; }).join("") + (two ? "<th>Écart</th>" : "<th>Part</th>") + "</tr></thead><tbody>";
+    var ecart = function (a, b) { var d = b - a; return Math.abs(d) < 0.5 ? "=" : (d > 0 ? "+ " : "− ") + eur0.format(Math.abs(d)); };
+    NATURES.forEach(function (n) {
+      h += '<tr><td><i class="rp-dot" style="background:' + NAT_COL[n[0]] + '"></i>' + n[1] + (n[2] ? '<span class="rp-sub">' + n[2] + "</span>" : "") + "</td>" + F.map(function (R) { return "<td>" + eur0.format(R.n[n[0]]) + "</td>"; }).join("") +
+        (two ? "<td>" + ecart(F[0].n[n[0]], F[F.length - 1].n[n[0]]) + "</td>" : "<td>" + (F[0].n[n[0]] < 0 ? "déduit" : pct(F[0].n[n[0]], F[0].total)) + "</td>") + "</tr>";
+    });
+    h += '<tr class="rp-tot"><td>Total</td>' + F.map(function (R) { return "<td>" + eur0.format(R.total) + "</td>"; }).join("") + (two ? "<td>" + ecart(F[0].total, F[F.length - 1].total) + "</td>" : "<td>100 %</td>") + "</tr>";
+    h += "<tr><td>Temps moteur</td>" + F.map(function (R) { return "<td>" + hm(R.min) + "</td>"; }).join("") + "<td></td></tr>";
+    h += '<tr class="rp-tot"><td>Coût par minute moteur</td>' + F.map(function (R) { return "<td>" + perMin(R.total, R.min) + "</td>"; }).join("") + "<td></td></tr>";
+    h += "</tbody></table>";
+    if (F.some(function (R) { return R.estime; })) h += '<div class="rp-note">Essence estimée (' + SPEC.conso + " L/h au prix moyen des achats) pour les saisons sans achat d’essence saisi.</div>";
+    if (rap.ys.some(function (y) { return y <= "2025"; }) && rap.ys.some(function (y) { return y >= "2026"; })) h += '<div class="rp-note">Jusqu’en 2025 : Response 1993 (achat moins revente réparti sur ses saisons) ; depuis 2026 : Noskids (amortissement sur ' + SPEC.ans + " ans et usure moteur).</div>";
+    /* Détail des dépenses de la période, par nature */
+    var items = []; F.forEach(function (R) { items = items.concat(R.items); });
+    if (items.length) {
+      h += '<h3>Détail des dépenses</h3><table class="rp-t rp-det"><thead><tr><th>Date</th><th>Dépense</th><th>Payé par</th><th>Montant</th></tr></thead><tbody>';
+      NATURES.forEach(function (n) {
+        var li = items.filter(function (d) { return natOf(d) === n[0]; }).sort(function (a, b) { return dkey(a) < dkey(b) ? -1 : 1; });
+        if (!li.length) return;
+        var st = li.reduce(function (a, d) { return a + (Number(d.m) || 0); }, 0);
+        h += '<tr class="rp-grp"><td colspan="3"><i class="rp-dot" style="background:' + NAT_COL[n[0]] + '"></i>' + n[1] + "</td><td>" + eur0.format(st) + "</td></tr>";
+        li.forEach(function (d) { h += "<tr><td>" + esc(d.d || isoToFr(d.date)) + "</td><td>" + esc(d.lib) + '<span class="rp-sub">' + esc(d.cat) + "</span></td><td>" + (FAM[d.payeur] ? FAM[d.payeur].s : "") + "</td><td>" + eur.format(Number(d.m) || 0) + "</td></tr>"; });
+      });
+      h += "</tbody></table>";
+    }
+    return h + "</section>";
+  }
+  function rapBalance() {
+    var B = balance();
+    return '<section class="rp-sec"><h2>' + (rap.sec.prat && rap.sec.fin ? "3" : rap.sec.prat || rap.sec.fin ? "2" : "1") + ". Balance Yann / Olivier</h2>" +
+      '<div class="rp-note">Situation à la date du rapport, toutes années confondues (dettes de bidons comprises).</div>' +
+      '<table class="rp-t"><thead><tr><th></th><th>Famille Yann</th><th>Famille Olivier</th></tr></thead><tbody>' +
+      "<tr><td>Dépenses payées</td><td>" + eur.format(B.paid.YC) + "</td><td>" + eur.format(B.paid.OC) + "</td></tr>" +
+      "<tr><td>Part due</td><td>" + eur.format(B.due.YC) + "</td><td>" + eur.format(B.due.OC) + "</td></tr>" +
+      '<tr class="rp-tot"><td>Solde</td><td>' + eur.format(B.net.YC) + "</td><td>" + eur.format(B.net.OC) + "</td></tr></tbody></table>" +
+      '<div class="rp-bal">' + esc(balanceText(B)) + "</div></section>";
+  }
+  function rapportHtml() {
+    var cols = rapCols(), me = person(CONF.moi), per = rap.mode === "seule" ? "Année " + rap.ys[rap.ys.length - 1] : rap.mode === "comp" ? "Comparaison " + rap.ys.join(" / ") : "Cumul " + rapColLabel(rap.ys);
+    var h = '<div class="rp-head"><div class="rp-brand"><b>Carnet ' + esc(SPEC.devise) + "</b><span>" + esc(SPEC.modele) + " · Lacanau</span></div>" +
+      '<div class="rp-title"><h1>Rapport de synthèse</h1><div class="rp-per">' + esc(per) + '</div></div><div class="rp-meta">Édité le ' + todayFr() + (me ? " par " + esc(me.name) : "") + "<br>Version " + APP_VERSION + "</div></div>";
+    if (rap.sec.prat) h += rapPratique(cols);
+    if (rap.sec.fin) h += rapFinances(cols);
+    if (rap.sec.bal) h += rapBalance();
+    if (!rap.sec.prat && !rap.sec.fin && !rap.sec.bal) h += '<div class="rp-note">Aucune section choisie.</div>';
+    return h + '<div class="rp-foot">Carnet ' + esc(SPEC.devise) + " · rapport généré par l’application · by Yann Chouillou</div>";
+  }
+  var rapTitle0 = "";
+  function rapOpen() {
+    if (!reserveOk()) return;
+    if (!rap.sec.prat && !rap.sec.fin && !rap.sec.bal) return toast("Choisissez au moins une section.");
+    rapClose();
+    var v = document.createElement("div"); v.id = "rapView"; v.className = "rap-view";
+    v.innerHTML = '<div class="rap-bar"><button class="btn ghost sm" id="rapClose">Fermer</button><span>Aperçu du rapport</span><button class="btn sm" id="rapPrint">Enregistrer en PDF</button></div><div class="rap-doc">' + rapportHtml() + "</div>";
+    document.body.appendChild(v); document.body.classList.add("rap-on");
+    rapTitle0 = document.title; document.title = "Rapport " + SPEC.devise + " " + (rap.mode === "comp" ? rap.ys.join("-") : rapColLabel(rap.mode === "seule" ? rap.ys.slice(-1) : rap.ys)).replace(/[^\w-]+/g, " ").trim(); // nom proposé pour le fichier PDF
+    v.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.id === "rapClose") rapClose();
+      if (b.id === "rapPrint") { try { window.print(); } catch (er) { toast("Impression indisponible sur cet appareil."); } }
+    });
+  }
+  function rapClose() { var v = document.getElementById("rapView"); if (v) v.remove(); document.body.classList.remove("rap-on"); if (rapTitle0) { document.title = rapTitle0; rapTitle0 = ""; } }
+
   /* ---------- Import de l'historique (fichier produit par outils/Export-Historique.ps1) ---------- */
   /* ---------- Sauvegarde, effacement et restauration ---------- */
   function backupData() {
@@ -2867,6 +3083,7 @@
     try { history.replaceState(NAV_GUARD, ""); history.pushState(JSON.parse(navKey), ""); navGuarded = true; } catch (e) { /* historique indisponible */ }
   }, true);
   window.addEventListener("popstate", function (e) {
+    rapClose(); // aperçu du rapport ouvert : le retour le ferme
     if (navSkip) { navSkip = false; return; }
     if (e.state && e.state.guard) { try { history.pushState(NAV_ROOT, ""); } catch (er) { /* historique indisponible */ } navAtTop = false; return; } // retour depuis l'Accueil : on y reste
     var cur = navKey ? JSON.parse(navKey) : null;
@@ -3153,9 +3370,11 @@
   function renderActivite() {
     if (finView === "dep") return '<button class="btn link" data-fin="bilan">← Retour à l’activité</button>' + renderDepenses();
     if (finView === "balance") return renderBalance();
+    if (finView === "rapport") return renderRapport();
     var B = balance();
     return finBtnsHtml() + renderBilan() +
-      '<button class="card link-card" data-fin="dep"><span><b>Dépenses et balance</b><span class="small muted">' + depenses.length + " dépenses · " + esc(balanceText(B)) + '</span></span><span class="chev" aria-hidden="true">›</span></button>';
+      '<button class="card link-card" data-fin="dep"><span><b>Dépenses et balance</b><span class="small muted">' + depenses.length + " dépenses · " + esc(balanceText(B)) + '</span></span><span class="chev" aria-hidden="true">›</span></button>' +
+      (canValidate() ? '<button class="card link-card" data-fin="rapport"><span><b>Rapport PDF</b><span class="small muted">États de synthèse : pratique, dépenses par nature, balance</span></span><span class="chev" aria-hidden="true">›</span></button>' : "");
   }
   /* Bandeau de l'accueil : voiles de fils fins qui ondulent et se croisent, du turquoise au jaune, sur bleu nuit (dessin original généré) */
   function meshSvg() {
@@ -3432,6 +3651,8 @@
     if (b.id === "cancelAsk") { view.cancelAsk = true; return render(); }
     if (b.id === "cancelNo") { view.cancelAsk = false; return render(); }
     if (b.id === "cancelYes") { view.cancelAsk = false; sortie = { active: false, compteurDeb: lastCompteur(), tours: [], participants: [] }; toast("Session annulée : rien n’a été enregistré."); return render(); }
+    if (rapClick(ds)) return render();
+    if (b.id === "rapGo") return rapOpen();
     if (ds.fin) { finView = ds.fin; if (ds.fin === "balance") balForm = null; return goTab("activite"); }
     if (ds.pilot !== undefined) { pilotSel = ds.pilot; screen.scrollTop = 0; return render(); }
     if (ds.pdel !== undefined) { docPending.splice(Number(ds.pdel), 1); return render(); }

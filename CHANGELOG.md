@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 2.2.0 — 2026-12-11
+
+- Rapport PDF (Activité, réservé à Yann et Olivier) : une année, comparer ou cumuler
+- Pratique : temps par famille et par activité en camemberts, classement des skieurs par famille
+- Dépenses par nature, coût par minute, détail des dépenses ; balance en option
+- Enregistrement en PDF par l'impression du téléphone, sans module extérieur
+
 ## 2.1.2 — 2026-12-06
 
 - Balance essence : encart 2 en tableau, une ligne par session, parts bidon et réservoir de chaque famille
